@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kantoor Mania</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Figtree:wght@400;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* Layout: full-screen game canvas with a floating HUD. One dark glass style for every panel, single theme by choice. */
+:root {
+  color-scheme: dark;
+  --ink: #f3efe6;
+  --ink-soft: #b9b3a6;
+  --panel: rgba(20, 22, 30, 0.78);
+  --panel-edge: rgba(255, 255, 255, 0.14);
+  --accent: #ff5a3c;
+  --accent-ink: #1a0f0c;
+  --sky: #9fc4e8;
+  --display: "Chakra Petch", "Trebuchet MS", sans-serif;
+  --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --pixel: "VT323", "Courier New", monospace;
+  --terminal: #39ff6a;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--sky); color: var(--ink); font-family: var(--body); overflow: hidden; }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden] { display: none !important; }
+/* Dev mode: skip buttons only show while the Dev switch is on */
+.dev-only { display: none; }
+body.dev .dev-only { display: revert; }
+.dev-skip { background: #ffd23a; color: #1b1c1f; border: 0; border-radius: 8px; padding: 6px 12px; font: 700 0.8rem/1.2 var(--display); }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.panel { background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 12px; backdrop-filter: blur(8px); }
+</style>
+</head>
+<body>
+
+<style>
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#game.tipsy { filter: blur(1.4px) saturate(1.3); }
+#game.groggy { filter: blur(7px); }
+#game.waking { filter: blur(0); transition: filter 5s ease-out; }
+</style>
+<canvas id="game" aria-label="Isometrisch spel van de hangout"></canvas>
+
+<style>
+#scoreboard { position: fixed; top: 16px; left: 16px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 32px); overflow-y: auto; }
+#scoreboard h1 { margin: 0; font: 700 1.25rem/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+#scoreboard dl { margin: 0; display: flex; gap: 16px; }
+#scoreboard dt { font-size: 0.72rem; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.06em; }
+.quest-tracker { margin: 0; padding-top: 6px; border-top: 1px solid var(--panel-edge); font-size: 0.88rem; max-width: 250px; line-height: 1.35; }
+.quest-tracker b { display: block; font: 700 0.72rem/1.4 var(--display); color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
+.quest-status { display: block; color: var(--ink-soft); font-size: 0.8rem; }
+#goat-alarm { margin: 0; padding: 6px 10px; border-radius: 8px; background: #ffd23a; color: #1a0f0c; font: 700 0.9rem/1.2 var(--display); font-variant-numeric: tabular-nums; }
+#tipsy { margin: 0; padding: 6px 10px; border-radius: 8px; background: #7a2fa0; color: #fff6e0; font: 700 0.85rem/1.2 var(--display); font-variant-numeric: tabular-nums; }
+#injury { margin: 0; padding: 6px 10px; border-radius: 8px; background: #d81f1f; color: #fff6e0; font: 700 0.85rem/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.quest-status.done { color: #7fe0a0; }
+#scoreboard dd { margin: 0; font: 600 1.1rem/1.2 var(--display); font-variant-numeric: tabular-nums; }
+</style>
+<section id="scoreboard" class="panel" aria-label="Score">
+  <h1>Kantoor Mania</h1>
+  <dl>
+    <div><dt>Darts</dt><dd id="stat-darts">0</dd></div>
+    <div><dt>Pool</dt><dd id="stat-pool">0</dd></div>
+    <div><dt>Drankjes</dt><dd id="stat-drinks">0</dd></div>
+  </dl>
+  <p class="quest-tracker"><b>Opdracht 1</b> Potje poolen<span id="quest-status-pool" class="quest-status">Praat met Menno bij de pooltafel</span></p>
+  <p class="quest-tracker"><b>Opdracht 2</b> Maak Laura's favoriete drankje<span id="quest-status-drink" class="quest-status">Ga achter de bar staan</span></p>
+  <p class="quest-tracker"><b>Opdracht 3</b> Skaten<span id="quest-status-skate" class="quest-status">Ga naar de miniramp</span></p>
+  <p class="quest-tracker"><b>Opdracht 4</b> Mix de muziek en bedien de lampen<span id="quest-status-dj" class="quest-status">Ga naar de DJ-tafel</span></p>
+  <p class="quest-tracker"><b>Opdracht 5</b> Doe een dansje<span id="quest-status-dance" class="quest-status">Rond eerst opdracht 4 af</span></p>
+  <p class="quest-tracker"><b>Opdracht 6</b> Maak de borrelplank klaar<span id="quest-status-snacks" class="quest-status">Ga naar het aanrecht in de keuken</span></p>
+  <p class="quest-tracker"><b>Opdracht 7</b> Zet de verwarming uit<span id="quest-status-heater" class="quest-status">Praat met Monique op de bank</span></p>
+  <p class="quest-tracker"><b>Opdracht 8</b> Darten tegen Guus<span id="quest-status-darts" class="quest-status">Ga naar het dartbord in de poolkamer</span></p>
+  <p class="quest-tracker"><b>Opdracht 9</b> Karaoke<span id="quest-status-karaoke" class="quest-status">Ga naar de tv in de woonkamer</span></p>
+  <p id="quests-done" class="quest-tracker" hidden><b>Klaar</b> Alle opdrachten voltooid</p>
+  <p id="goat-alarm" hidden></p>
+  <p id="injury" hidden></p>
+  <p id="tipsy" hidden></p>
+</section>
+
+<style>
+#controls { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; justify-content: flex-end; }
+#controls button { min-width: 48px; height: 48px; padding: 0 14px; font: 600 1rem/1 var(--display); }
+#controls #action-button { background: var(--accent); color: var(--accent-ink); border-color: transparent; padding: 0 22px; }
+#controls #dev-toggle[aria-pressed="true"] { background: #ffd23a; color: #1b1c1f; }
+#controls #action-button:disabled { opacity: 0.35; cursor: default; }
+</style>
+<nav id="controls" aria-label="Besturing">
+  <button id="rotate-left" class="panel" type="button" aria-label="Draai camera naar links">&#8630;</button>
+  <button id="rotate-right" class="panel" type="button" aria-label="Draai camera naar rechts">&#8631;</button>
+  <button id="zoom-in" class="panel" type="button" aria-label="Zoom in">+</button>
+  <button id="zoom-out" class="panel" type="button" aria-label="Zoom uit">&minus;</button>
+  <button id="mute-toggle" class="panel" type="button" aria-pressed="false">Geluid uit</button>
+  <button id="dev-toggle" class="panel" type="button" aria-pressed="false">Dev</button>
+  <button id="action-button" class="panel" type="button" disabled>Actie</button>
+</nav>
+
+<style>
+#prompt { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); padding: 10px 16px; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 32px); }
+#skate-hud { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); padding: 12px 16px; display: flex; gap: 14px; align-items: center; }
+#skate-hud[data-tone="good"] { border-color: #7fe0a0; }
+#skate-hud[data-tone="bad"] { border-color: #ff5a3c; background: rgba(90, 24, 16, 0.9); }
+#skate-arrow { width: 64px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font: 700 2.4rem/1 var(--display); }
+#skate-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#skate-help, #skate-score { margin: 0; font-size: 0.85rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+#skate-track { position: relative; height: 18px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#skate-zone { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(127, 224, 160, 0.55); }
+#skate-marker { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
+body.dev #skate-dev { display: flex; flex-direction: column; gap: 4px; }
+#skate-keys { display: flex; flex-direction: column; gap: 4px; }
+#skate-keys button { width: 44px; height: 30px; font: 700 1rem/1 var(--display); }
+#prompt kbd { font: 700 0.85rem/1 var(--display); background: var(--accent); color: var(--accent-ink); border-radius: 6px; padding: 5px 8px; }
+#toast { position: fixed; left: 50%; top: 20px; transform: translate(-50%, -8px); padding: 10px 18px; font-weight: 600; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; max-width: calc(100% - 32px); text-align: center; }
+#toast.visible { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 560px) { #toast { top: 108px; } }
+</style>
+<style>
+#dj { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 9; width: min(980px, calc(100% - 24px)); max-height: 62%; overflow: auto; padding: 14px 16px; background: rgba(16, 15, 22, 0.92); display: flex; flex-direction: column; gap: 10px; }
+#dj-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+#dj-head h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#dj-status { margin: 0; font-weight: 600; color: #7fe0a0; }
+#dj-close { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 8px 14px; font: 700 0.9rem/1 var(--display); }
+#dj-body { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(200px, 1fr) minmax(240px, 1.4fr); gap: 16px; align-items: start; }
+.dj-goals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; color: var(--ink-soft); }
+.dj-goals li::before { content: "○ "; }
+.dj-goals li.done { color: #7fe0a0; }
+.dj-goals li.done::before { content: "● "; }
+.dj-left { display: flex; flex-direction: column; gap: 12px; }
+.dj-decks { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dj-platter { width: 64px; height: 64px; border-radius: 50%; background: repeating-radial-gradient(circle, #1b1c1f 0 3px, #2c2e35 3px 5px); border: 3px solid #555a63; position: relative; }
+.dj-platter::after { content: ""; position: absolute; left: 50%; top: 4px; width: 3px; height: 22px; margin-left: -1.5px; background: var(--accent); border-radius: 2px; }
+.dj-platter.spinning { animation: dj-spin calc(var(--beat, 0.5s) * 4) linear infinite; }
+@keyframes dj-spin { to { transform: rotate(360deg); } }
+.dj-play { flex: 1; height: 44px; background: #1f8a4c; color: #fff; border: 0; border-radius: 8px; font: 700 1rem/1 var(--display); }
+.dj-lamps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.dj-lamp { height: 40px; border-radius: 8px; border: 2px solid var(--lamp); background: transparent; color: var(--ink); font: 700 0.85rem/1 var(--display); }
+.dj-lamp[aria-pressed="true"] { background: var(--lamp); color: #14121a; box-shadow: 0 0 14px var(--lamp); }
+.dj-faders { display: flex; flex-direction: column; gap: 7px; }
+.dj-fader { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 0.82rem; }
+.dj-fader-value { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.dj-fader-track { grid-column: 1 / -1; position: relative; height: 22px; display: flex; align-items: center; }
+.dj-fader-band { position: absolute; top: 3px; bottom: 3px; background: rgba(127, 224, 160, 0.45); border-radius: 4px; }
+.dj-fader-track input { position: relative; width: 100%; margin: 0; accent-color: var(--accent); background: transparent; }
+@media (max-width: 760px) { #dj-body { grid-template-columns: 1fr; } #dj { max-height: 70%; } }
+</style>
+<section id="dj" class="panel" role="dialog" aria-labelledby="dj-title" hidden>
+  <div id="dj-head">
+    <h2 id="dj-title">Opdracht 4: de DJ-tafel</h2>
+    <p id="dj-status" role="status" aria-live="polite"></p>
+    <button id="dj-skip" class="dev-only dev-skip" type="button">Dev: naar de eindscène</button>
+    <button id="dj-close" type="button">Terug naar de hangout</button>
+  </div>
+  <div id="dj-body"></div>
+</section>
+
+<style>
+/* Opdracht 6: the serving board. Snacks are dragged, or clicked, from the tray onto the wooden board. */
+#snacks { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; width: min(820px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 14px 16px; background: rgba(16, 15, 22, 0.94); display: flex; flex-direction: column; gap: 12px; }
+#snack-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#snack-head h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#snack-close { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 8px 14px; font: 700 0.9rem/1 var(--display); }
+#snack-status { margin: 0; font-weight: 600; color: #7fe0a0; min-height: 1.4em; }
+#snack-status[data-tone="bad"] { color: #ff9a8a; }
+#snack-hint { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
+#snack-board { position: relative; aspect-ratio: 5 / 2; border-radius: 36px; background: repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.07) 0 3px, transparent 3px 26px), linear-gradient(180deg, #b98450, #8f5f30); box-shadow: inset 0 0 0 3px rgba(60, 34, 12, 0.5), inset 0 -10px 18px rgba(60, 34, 12, 0.35), 0 8px 18px rgba(0, 0, 0, 0.45); }
+#snack-board::after { content: ""; position: absolute; right: 3.5%; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: rgba(16, 15, 22, 0.94); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.6); }
+#snack-tray { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; min-height: 84px; }
+.snack { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 92px; padding: 8px 4px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--panel-edge); border-radius: 12px; touch-action: none; user-select: none; cursor: grab; }
+.snack:hover { background: rgba(255, 255, 255, 0.14); }
+.snack-icon { font-size: 2rem; line-height: 1.1; }
+.snack-name { font-size: 0.74rem; line-height: 1.2; color: var(--ink-soft); text-align: center; }
+.snack.dragging { position: relative; z-index: 5; cursor: grabbing; background: transparent; border-color: transparent; }
+.snack.dragging .snack-name { visibility: hidden; }
+.snack.rejected { animation: snack-no 0.4s; border-color: #ff6a5a; }
+.snack.placed { position: absolute; width: auto; padding: 0; margin: 0; background: none; border: 0; transform: translate(-50%, -50%); cursor: default; animation: snack-land 0.25s ease-out; }
+.snack.placed .snack-icon { font-size: clamp(1.8rem, 6vw, 3rem); filter: drop-shadow(0 4px 3px rgba(40, 20, 5, 0.55)); }
+.snack.placed .snack-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@keyframes snack-no { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@keyframes snack-land { from { transform: translate(-50%, -80%) scale(1.3); } }
+</style>
+<section id="snacks" class="panel" role="dialog" aria-labelledby="snack-title" hidden>
+  <div id="snack-head">
+    <h2 id="snack-title">Opdracht 6: de borrelplank</h2>
+    <button id="snack-skip" class="dev-only dev-skip" type="button">Dev: naar de eindscène</button>
+    <button id="snack-close" type="button">Terug naar de keuken</button>
+  </div>
+  <p id="snack-hint">Sleep alle hapjes op de plank, of klik erop. Let op: niet alles wat hier ligt is eten.</p>
+  <div id="snack-board" aria-label="De borrelplank"></div>
+  <p id="snack-status" role="status" aria-live="polite"></p>
+  <div id="snack-tray" aria-label="Wat er op het aanrecht ligt"></div>
+</section>
+
+<style>
+/* Opdracht 7: the thermostat. Eight shuffled settings, to be pressed from hot to off before the bar runs out. */
+#heater-puzzle { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 14px 16px; background: rgba(16, 15, 22, 0.94); display: flex; flex-direction: column; gap: 12px; }
+#heater-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#heater-head h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#heater-close { background: transparent; border: 1px solid var(--panel-edge); border-radius: 8px; padding: 8px 14px; font: 600 0.9rem/1 var(--display); }
+#heater-hint { margin: 0; color: var(--ink-soft); font-size: 0.92rem; }
+#heater-clock { display: flex; align-items: center; gap: 10px; }
+#heater-timer { flex: 1; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#heater-timer-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b2f, #ffb52e); }
+#heater-seconds { font: 700 1.1rem/1 var(--display); font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+#heater-display { align-self: center; min-width: 5ch; padding: 8px 18px; border-radius: 10px; background: #0b0c10; border: 2px solid #2a2c35; text-align: center; font: 400 3rem/1 var(--pixel); color: #ff5a3c; }
+#heater-display[data-heat="4"], #heater-display[data-heat="3"] { color: #ffb52e; }
+#heater-display[data-heat="2"], #heater-display[data-heat="1"] { color: #7fd0ff; }
+#heater-display[data-heat="0"] { color: #7fe0a0; }
+#heater-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.heater-setting { padding: 18px 0; border-radius: 12px; border: 1px solid var(--panel-edge); background: rgba(255, 255, 255, 0.08); font: 700 1.25rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.heater-setting:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.heater-setting:disabled { opacity: 0.25; cursor: default; }
+.heater-setting.wrong { background: #d81f1f; border-color: #ff8a7a; }
+body.dev #heater-dev { display: flex; gap: 8px; }
+</style>
+<section id="heater-puzzle" class="panel" role="dialog" aria-labelledby="heater-title" hidden>
+  <div id="heater-head">
+    <h2 id="heater-title">Opdracht 7: de thermostaat</h2>
+    <button id="heater-close" type="button">Weglopen</button>
+  </div>
+  <p id="heater-hint">Draai de verwarming omlaag: druk de standen van heet naar koud in en sluit af met UIT. Een verkeerde knop en je begint opnieuw.</p>
+  <div id="heater-clock" aria-hidden="true">
+    <div id="heater-timer"><div id="heater-timer-fill"></div></div>
+    <span id="heater-seconds">10 s</span>
+  </div>
+  <div id="heater-display" role="status" aria-live="polite">MAX</div>
+  <div id="heater-grid"></div>
+  <div id="heater-dev" class="dev-only">
+    <button id="heater-skip-good" class="dev-skip" type="button">Dev: gelukt</button>
+    <button id="heater-skip-bad" class="dev-skip" type="button">Dev: te laat</button>
+  </div>
+</section>
+
+<style>
+/* Opdracht 8: darts. The board is drawn on a canvas; the scores of both players sit above it. */
+#darts { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 14px 16px; background: rgba(16, 15, 22, 0.95); display: flex; flex-direction: column; gap: 10px; }
+#darts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#darts-head h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#darts-close { background: transparent; border: 1px solid var(--panel-edge); border-radius: 8px; padding: 8px 14px; font: 600 0.9rem/1 var(--display); }
+#darts-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.darts-player { padding: 8px 12px; border-radius: 10px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.06); display: flex; align-items: baseline; justify-content: space-between; font: 600 0.9rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.05em; }
+.darts-player b { font: 400 2.4rem/1 var(--pixel); font-variant-numeric: tabular-nums; }
+.darts-player.you b { color: #ffd23a; }
+.darts-player.guus b { color: #7fd0ff; }
+.darts-player.active { border-color: var(--ink); background: rgba(255, 255, 255, 0.12); }
+#darts-board { width: min(100%, 58vh); aspect-ratio: 1; align-self: center; touch-action: none; cursor: crosshair; }
+#darts-status { margin: 0; min-height: 1.4em; font-weight: 600; text-align: center; }
+#darts[data-result="won"] #darts-status { color: #7fe0a0; }
+#darts[data-result="lost"] #darts-status { color: #ff9a8a; }
+#darts-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#darts-left { margin: 0; font: 600 1rem/1 var(--display); color: #ffd23a; min-width: 8ch; }
+#darts-throw:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+body.dev #darts-dev { display: flex; gap: 8px; }
+</style>
+<section id="darts" class="panel" role="dialog" aria-labelledby="darts-title" hidden>
+  <div id="darts-head">
+    <h2 id="darts-title">Opdracht 8: 101 tegen Guus</h2>
+    <button id="darts-close" type="button">Stoppen</button>
+  </div>
+  <div id="darts-scores">
+    <p class="darts-player you" style="margin:0">Jij <b id="darts-you">101</b></p>
+    <p class="darts-player guus" style="margin:0">Guus <b id="darts-guus">101</b></p>
+  </div>
+  <canvas id="darts-board" aria-label="Dartbord. Het vizier wiebelt rond de plek waar je mikt."></canvas>
+  <p id="darts-status" role="status" aria-live="polite"></p>
+  <div id="darts-foot">
+    <p id="darts-left"></p>
+    <button id="darts-throw" class="cta" type="button">Gooi (E)</button>
+  </div>
+  <div id="darts-dev" class="dev-only">
+    <button id="darts-skip-good" class="dev-skip" type="button">Dev: gewonnen</button>
+    <button id="darts-skip-bad" class="dev-skip" type="button">Dev: verloren</button>
+  </div>
+</section>
+
+<style>
+/* Opdracht 9: karaoke. The panel is the TV screen; the word to sing lights up yellow. */
+#karaoke { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 14px 16px; background: rgba(16, 15, 22, 0.95); display: flex; flex-direction: column; gap: 12px; }
+#karaoke-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#karaoke-head h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#karaoke-close { background: transparent; border: 1px solid var(--panel-edge); border-radius: 8px; padding: 8px 14px; font: 600 0.9rem/1 var(--display); }
+#karaoke-screen { border-radius: 14px; border: 6px solid #0b0c10; padding: 28px 16px; min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 5px), radial-gradient(ellipse at center, #3a1d6e, #160b33); }
+#karaoke-line { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em; font: 700 clamp(1.5rem, 5.4vw, 2.7rem)/1.15 var(--display); }
+#karaoke-line span { color: rgba(255, 255, 255, 0.55); transition: transform 0.08s; }
+#karaoke-line span[data-state="lit"] { color: #ffd23a; transform: scale(1.18); text-shadow: 0 0 18px rgba(255, 210, 58, 0.8); }
+#karaoke-line span[data-state="hit"] { color: #7fe0a0; }
+#karaoke-line span[data-state="missed"] { color: #ff7a6a; text-decoration: line-through; }
+#karaoke-next { margin: 0; min-height: 1.3em; color: rgba(255, 255, 255, 0.4); font: 600 1rem/1.3 var(--display); }
+#karaoke-status { margin: 0; min-height: 1.4em; font-weight: 600; text-align: center; }
+#karaoke[data-result="won"] #karaoke-status { color: #7fe0a0; }
+#karaoke[data-result="lost"] #karaoke-status { color: #ff9a8a; }
+#karaoke-hint { margin: 0; color: var(--ink-soft); font-size: 0.92rem; }
+#karaoke-sing { align-self: center; min-width: 220px; padding: 18px 28px; }
+body.dev #karaoke-dev { display: flex; gap: 8px; }
+</style>
+<section id="karaoke" class="panel" role="dialog" aria-labelledby="karaoke-title" hidden>
+  <div id="karaoke-head">
+    <h2 id="karaoke-title">Opdracht 9: karaoke</h2>
+    <button id="karaoke-close" type="button">Stoppen</button>
+  </div>
+  <p id="karaoke-hint">Zing elk woord precies als het geel oplicht: druk op E of op de knop. Je moet zeven van de tien woorden raken.</p>
+  <div id="karaoke-screen">
+    <p id="karaoke-line" aria-hidden="true"></p>
+    <p id="karaoke-next" aria-hidden="true"></p>
+  </div>
+  <p id="karaoke-status" role="status"></p>
+  <button id="karaoke-sing" class="cta" type="button">Zing (E)</button>
+  <div id="karaoke-dev" class="dev-only">
+    <button id="karaoke-skip-good" class="dev-skip" type="button">Dev: gelukt</button>
+    <button id="karaoke-skip-bad" class="dev-skip" type="button">Dev: vals</button>
+  </div>
+</section>
+
+<style>
+/* End scene: confetti over everything, the flash of the group photo, then the credits. */
+#confetti-rain { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 40; }
+#confetti-rain i { position: absolute; top: -24px; width: 10px; height: 16px; border-radius: 2px; animation: confetti-rain-fall 4s linear infinite; }
+@keyframes confetti-rain-fall { to { transform: translateY(112vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) { #confetti-rain { display: none; } }
+#flash { position: fixed; inset: 0; z-index: 45; background: #ffffff; opacity: 0; pointer-events: none; }
+#flash.going { animation: flash-fade 0.9s ease-out; }
+@keyframes flash-fade { from { opacity: 1; } to { opacity: 0; } }
+#credits { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(11, 13, 24, 0.72); text-align: center; overflow-y: auto; }
+#credits-card { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 640px; }
+#credits-done { margin: 0; font: 700 0.9rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.14em; color: #7fe0a0; }
+#credits h2 { margin: 0; font: 700 clamp(2.6rem, 11vw, 6.5rem)/0.88 var(--display); text-transform: uppercase; text-shadow: 0 0.06em 0 #14161e; }
+#credits h2 span { display: block; color: var(--accent); transform: rotate(-3deg); }
+#credits-byline { margin: 0; font: 400 clamp(1.2rem, 3.2vw, 1.8rem)/1 var(--pixel); letter-spacing: 0.14em; color: var(--terminal); }
+#credits-cast { margin: 6px 0 0; color: var(--ink-soft); line-height: 1.6; }
+#credits-cast b { display: block; font: 700 0.72rem/1.4 var(--display); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink); }
+#credits-buttons { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+</style>
+<div id="confetti-rain" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+<section id="credits" role="dialog" aria-labelledby="credits-title" hidden>
+  <div id="credits-card">
+    <p id="credits-done">Alle opdrachten voltooid</p>
+    <h2 id="credits-title">Kantoor <span>Mania</span></h2>
+    <p id="credits-byline">by Laura Hofstede</p>
+    <p id="credits-cast"><b>Met</b>Guus, Menno, Laura en Monique<br>Sukkeltje de kat en de geiten<br><b>Bedankt voor het spelen</b></p>
+    <div id="credits-buttons">
+      <button id="credits-continue" class="cta" type="button">Verder spelen</button>
+      <button id="credits-restart" class="ghost" type="button">Opnieuw beginnen</button>
+    </div>
+  </div>
+</section>
+
+<div id="skate-hud" class="panel" hidden>
+  <div id="skate-arrow" aria-live="polite"></div>
+  <div id="skate-side">
+    <p id="skate-help">Druk op het pijltje als het streepje in het vak staat</p>
+    <div id="skate-track"><div id="skate-zone"></div><div id="skate-marker"></div></div>
+    <p id="skate-score"></p>
+  </div>
+  <div id="skate-keys">
+    <button type="button" class="panel" data-code="ArrowUp" aria-label="Omhoog">&uarr;</button>
+    <button type="button" class="panel" data-code="ArrowDown" aria-label="Omlaag">&darr;</button>
+  </div>
+  <div id="skate-dev" class="dev-only">
+    <button id="skate-skip-good" class="dev-skip" type="button">Dev: goed einde</button>
+    <button id="skate-skip-bad" class="dev-skip" type="button">Dev: slecht einde</button>
+  </div>
+</div>
+<div id="prompt" class="panel" hidden><kbd>E</kbd><span id="prompt-text"></span></div>
+<div id="toast" class="panel" role="status" aria-live="polite"></div>
+
+<style>
+#warning { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%) scale(0.9) rotate(-2deg); max-width: calc(100% - 32px); padding: 18px 28px; background: #d81f1f; color: #fff6e0; border: 4px solid #fff6e0; border-radius: 10px; font: 700 clamp(1.3rem, 4vw, 2.4rem)/1.15 var(--display); text-align: center; text-transform: uppercase; letter-spacing: 0.03em; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; }
+#warning[data-tone="good"] { background: #1f8a4c; }
+#warning[data-tone="note"] { background: #ffffff; color: #1b1c1f; border: 2px solid #1b1c1f; padding: 12px 20px; font-size: clamp(1rem, 2.2vw, 1.3rem); text-transform: none; letter-spacing: 0; }
+#warning.visible { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-2deg); }
+</style>
+<div id="warning" role="alert"></div>
+
+<style>
+#start-screen { position: fixed; left: 16px; bottom: 16px; width: min(340px, calc(100% - 32px)); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+#start-screen h2 { margin: 0; font: 700 1rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#start-screen ul { margin: 0; padding-left: 18px; color: var(--ink-soft); font-size: 0.92rem; line-height: 1.5; }
+#start-screen b { color: var(--ink); font-weight: 600; }
+#start-button { align-self: flex-start; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 9px 16px; font: 700 0.95rem/1 var(--display); }
+@media (max-width: 560px) { #start-screen { bottom: 84px; } }
+</style>
+<style>
+/* Start menu: title screen first, then the character creator. The live world turns slowly behind it, dimmed. */
+body.menu #scoreboard, body.menu #controls, body.menu #start-screen, body.menu #prompt, body.menu #toast, body.menu #thought { display: none; }
+body.menu #game { filter: brightness(0.5) saturate(0.85) blur(3px); }
+#menu { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.cta { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px; padding: 14px 28px; font: 700 1.15rem/1 var(--display); text-transform: uppercase; letter-spacing: 0.06em; box-shadow: 0 5px 0 #a8321d; transition: transform 0.08s, box-shadow 0.08s; }
+.cta:hover { transform: translateY(-1px); box-shadow: 0 6px 0 #a8321d; }
+.cta:active { transform: translateY(4px); box-shadow: 0 1px 0 #a8321d; }
+.cta:focus-visible, .choice:focus-visible, .swatch:focus-visible, .ghost:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.ghost { background: transparent; border: 1px solid var(--panel-edge); border-radius: 8px; padding: 9px 14px; font: 600 0.9rem/1 var(--display); }
+.ghost:hover { background: rgba(255, 255, 255, 0.08); }
+
+#title-view { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+#menu-title { margin: 0; font: 700 clamp(3.2rem, 15vw, 10rem)/0.86 var(--display); text-transform: uppercase; letter-spacing: -0.01em; color: var(--ink); text-shadow: 0 0.06em 0 #14161e; text-wrap: balance; }
+#menu-title span { display: block; color: var(--accent); transform: rotate(-3deg); text-shadow: 0 0.06em 0 #7a2414; }
+#menu-byline { margin: 0 0 14px; font: 400 clamp(1.3rem, 3.4vw, 2rem)/1 var(--pixel); letter-spacing: 0.14em; color: var(--terminal); text-transform: lowercase; }
+
+#creator-view { width: min(880px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+#creator-view header, #creator-view footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+#creator-view header { border-bottom: 1px solid var(--panel-edge); }
+#creator-view footer { border-top: 1px solid var(--panel-edge); }
+#creator-view h2 { margin: 0; font: 700 1.3rem/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#creator-body { display: grid; grid-template-columns: minmax(200px, 0.8fr) 1.2fr; min-height: 0; flex: 1; }
+#creator-preview { width: 100%; height: 100%; min-height: 300px; display: block; background: radial-gradient(ellipse at 50% 88%, rgba(255, 255, 255, 0.16), transparent 62%); }
+#creator-options { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.option-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.option-group legend { padding: 0; margin-bottom: 6px; font: 700 0.72rem/1.2 var(--display); color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.08em; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--panel-edge); border-radius: 999px; padding: 8px 14px; font: 600 0.9rem/1 var(--body); }
+.choice:hover { background: rgba(255, 255, 255, 0.14); }
+.choice[aria-pressed="true"] { background: var(--ink); color: #14161e; border-color: var(--ink); }
+.swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.3); padding: 0; }
+.swatch:hover { transform: scale(1.08); }
+.swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 3px #14161e, 0 0 0 5px var(--ink); }
+@media (max-width: 640px) {
+  #menu { place-items: start center; }
+  #creator-body { grid-template-columns: 1fr; overflow-y: auto; }
+  #creator-preview { height: 230px; min-height: 230px; }
+  #creator-options { overflow-y: visible; }
+}
+</style>
+<section id="menu" aria-label="Beginscherm" hidden>
+  <div id="title-view">
+    <h1 id="menu-title">Kantoor <span>Mania</span></h1>
+    <p id="menu-byline">by Laura Hofstede</p>
+    <button id="menu-start" class="cta" type="button">Start</button>
+  </div>
+  <div id="creator-view" class="panel" hidden>
+    <header>
+      <h2>Maak je poppetje</h2>
+      <button id="creator-random" class="ghost" type="button">Verras me</button>
+    </header>
+    <div id="creator-body">
+      <canvas id="creator-preview" aria-label="Voorbeeld van je poppetje"></canvas>
+      <div id="creator-options"></div>
+    </div>
+    <footer>
+      <button id="creator-back" class="ghost" type="button">Terug</button>
+      <button id="creator-join" class="cta" type="button">Join de wereld</button>
+    </footer>
+  </div>
+</section>
+
+<aside id="start-screen" class="panel">
+  <h2>Zo speel je</h2>
+  <ul>
+    <li><b>WASD</b> om te lopen, of klik op de vloer</li>
+    <li><b>E</b> of de knop Actie bij de ramp, de bar, het DJ-hok, de pooltafel, het dartbord en de tv</li>
+    <li><b>Pijltjes links en rechts</b> draaien de ruimte, scrollen zoomt</li>
+  </ul>
+  <button id="start-button" type="button">Begrepen</button>
+</aside>
+
+<style>
+#quest { position: fixed; inset: 0; z-index: 10; background: rgba(8, 9, 14, 0.84); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+#quest-panel { width: min(760px, 100%); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; background: #1b1512; border-color: rgba(255, 220, 170, 0.2); }
+#quest-head { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; }
+#quest-step { margin-right: auto; }
+#quest-step { font: 700 0.75rem/1 var(--display); color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; }
+#quest-title { margin: 0; font: 700 1.5rem/1.1 var(--display); text-transform: uppercase; }
+#quest-instruction { margin: 0; color: var(--ink-soft); max-width: 60ch; }
+#quest-close { background: none; border: 1px solid var(--panel-edge); border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; }
+#quest-stage { min-height: 250px; display: flex; align-items: center; justify-content: center; padding: 16px; border-radius: 10px; background: linear-gradient(#2c211b, #1f1713); }
+#quest-feedback { min-height: 1.5em; margin: 0; font-weight: 600; }
+#quest-feedback[data-tone="good"] { color: #7fe0a0; }
+#quest-feedback[data-tone="bad"] { color: #ff8a70; }
+.quest-fill-scene, .quest-cheers { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
+.quest-vessel { position: relative; overflow: hidden; background: rgba(255, 255, 255, 0.08); border: 3px solid rgba(255, 255, 255, 0.55); border-top: 0; }
+.quest-vessel.jigger { width: 90px; height: 130px; clip-path: polygon(0 0, 100% 0, 78% 100%, 22% 100%); border: 0; background: rgba(255, 255, 255, 0.16); }
+.quest-vessel.glass { width: 110px; height: 160px; border-radius: 0 0 14px 14px; }
+.quest-vessel.glass.small { width: 70px; height: 105px; overflow: visible; }
+.quest-liquid { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
+.quest-target { position: absolute; left: 0; right: 0; border-top: 2px dashed #fff; border-bottom: 2px dashed #fff; background: rgba(255, 255, 255, 0.14); }
+.quest-readout { font: 700 1.3rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.quest-hold { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px; padding: 13px 22px; font: 700 1rem/1 var(--display); touch-action: none; user-select: none; }
+.quest-hold.secondary { background: none; color: var(--ink); border: 1px solid var(--panel-edge); }
+.quest-hold:disabled { opacity: 0.4; }
+.quest-fridge { width: 100%; min-height: 200px; border-radius: 10px; background: #dfe5ea; padding: 14px; display: flex; align-items: center; justify-content: center; }
+.quest-fridge-door { background: #c4ccd3; color: #1b1c1f; border: 0; border-left: 10px solid #8d9299; border-radius: 6px; padding: 60px 40px; font: 700 1rem/1 var(--display); width: 100%; }
+.quest-fridge-shelf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; padding: 16px 10px 0; background: #10161c; border-radius: 8px; border-bottom: 8px solid #8d9299; }
+.quest-carton { height: 130px; background: var(--carton); border: 0; border-radius: 4px 4px 0 0; clip-path: polygon(0 14%, 50% 0, 100% 14%, 100% 100%, 0 100%); display: flex; align-items: flex-end; justify-content: center; padding: 0 2px 10px; font-size: 0.75rem; font-weight: 600; }
+.quest-carton span { background: #fff; color: #1b1c1f; border-radius: 4px; padding: 3px 5px; overflow-wrap: anywhere; text-align: center; }
+.quest-carton.wrong { opacity: 0.3; }
+.quest-carton.picked { transform: translateY(-10px); }
+.quest-shaker-cap { width: 44px; height: 42px; border-radius: 10px 10px 0 0; background: linear-gradient(90deg, #8d9299, #eef0f2 45%, #8d9299); }
+.quest-shaker-body { width: 86px; height: 150px; clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%); background: linear-gradient(90deg, #8d9299, #eef0f2 45%, #8d9299); }
+.quest-meter { width: min(320px, 100%); height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.quest-meter-fill { height: 100%; width: 0; background: var(--accent); }
+.quest-glasses { display: flex; gap: 60px; align-items: flex-end; transition: gap .25s; }
+.quest-glasses.clink { gap: 4px; }
+.quest-glasses.clink .quest-vessel:first-child { transform: rotate(10deg); }
+.quest-glasses.clink .quest-vessel:last-child { transform: rotate(-10deg); }
+.quest-glasses .quest-vessel { transition: transform .25s; }
+.quest-wedge { position: absolute; top: -12px; right: -10px; width: 28px; height: 28px; border-radius: 50%; background: conic-gradient(#f2d94a 0 50%, transparent 0); transform: rotate(-30deg); }
+/* Step 1: the wall behind the bar, as you see it standing at the counter */
+.bar-wall { width: 100%; padding: 12px 10px 0; border-radius: 8px; background: linear-gradient(#e6e0d2, #d5cebd); display: flex; flex-direction: column; gap: 10px; }
+.bar-wall-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.bar-optics { display: flex; gap: 10px; padding: 6px 10px 12px; background: #f6f4ee; border-radius: 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.bar-optic svg { height: 58px; transform: rotate(180deg); display: block; }
+.bar-optic::after { content: ""; display: block; width: 14px; height: 12px; margin: 0 auto; background: #1b1c1f; border-radius: 0 0 4px 4px; }
+.bar-tv { flex: 1; max-width: 230px; min-height: 70px; display: flex; align-items: center; justify-content: center; padding: 8px; background: #14151a; color: #fff; border: 4px solid #2a2c33; border-radius: 4px; font: 700 0.95rem/1.2 var(--display); text-align: center; text-transform: uppercase; letter-spacing: 0.04em; }
+.bar-tiers { display: flex; justify-content: space-between; gap: 40px; padding-top: 34px; }
+.bar-tier, .bar-counter-row { display: flex; align-items: flex-end; justify-content: center; gap: 4px; border-bottom: 14px solid #efe7d2; box-shadow: 0 5px 0 #b9ad92; }
+.bar-tier { flex: 1; }
+.bar-counter-row { width: 46%; margin: 22px auto 0; }
+.bar-edge { height: 16px; margin: 6px -10px 0; background: #4a342c; border-radius: 0 0 8px 8px; }
+.wall-bottle { position: relative; background: none; border: 0; padding: 0 1px; transition: transform .18s; }
+.wall-bottle svg { display: block; width: auto; }
+.wall-bottle-name { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px); padding: 4px 8px; background: #14151a; color: #fff; border-radius: 6px; font: 700 0.8rem/1 var(--display); white-space: nowrap; visibility: hidden; z-index: 2; }
+.wall-bottle:hover:not(:disabled) { transform: translateY(-5px); }
+.wall-bottle.lifted { transform: translateY(-26px); z-index: 2; }
+.wall-bottle.lifted .wall-bottle-name { visibility: visible; }
+.wall-bottle.tried:not(.lifted) { opacity: 0.45; }
+.wall-bottle.correct .wall-bottle-name { background: #1f8a4c; }
+/* Step 3: looking straight down at the cutting board */
+.cut-board { position: relative; width: min(440px, 100%); height: 240px; border-radius: 12px; background: #e3ddcc; box-shadow: 0 0 0 12px #1c1c1e; touch-action: none; }
+.cut-lime { position: absolute; left: 10px; top: 10px; width: 300px; height: 220px; max-width: calc(100% - 20px); }
+.cut-line { stroke: #fff; stroke-width: 3; stroke-dasharray: 8 6; }
+.cut-line.done { stroke: #8a6a0f; stroke-width: 5; stroke-dasharray: none; }
+.cut-lime.sliced { transform: scale(1.06); transition: transform .3s; }
+.cut-knife { position: absolute; right: 8px; top: 96px; width: 130px; padding: 0; background: none; border: 0; cursor: grab; }
+.cut-knife.held { right: auto; pointer-events: none; cursor: grabbing; }
+.cut-knife svg { display: block; width: 100%; }
+/* Step 5: arrow game */
+.shake-game { display: flex; align-items: center; justify-content: center; gap: 36px; width: 100%; flex-wrap: wrap; }
+.shake-left, .shake-right { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.shake-right { width: min(260px, 100%); }
+.quest-shaker { width: 86px; display: flex; flex-direction: column; align-items: center; transition: transform .08s; }
+.shake-cue { width: 110px; height: 110px; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: #14151a; border: 3px solid var(--panel-edge); font: 700 4rem/1 var(--display); }
+.shake-cue[data-tone="good"] { border-color: #7fe0a0; }
+.shake-cue[data-tone="bad"] { border-color: #ff5a3c; background: #4a1a12; }
+.shake-upcoming { min-height: 1.6em; font: 600 1.3rem/1.2 var(--display); color: var(--ink-soft); letter-spacing: 0.1em; }
+.shake-pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
+.shake-key { height: 46px; background: rgba(255, 255, 255, 0.1); border: 1px solid var(--panel-edge); border-radius: 8px; font: 700 1.3rem/1 var(--display); touch-action: manipulation; }
+@media (max-width: 520px) { .bar-optic svg { height: 40px; } .bar-optics { gap: 4px; padding: 4px 5px 8px; } .bar-tiers { gap: 12px; } .wall-bottle svg { max-height: 62px; } .bar-counter-row { width: 60%; } }
+</style>
+<div id="quest" role="dialog" aria-modal="true" aria-labelledby="quest-title" hidden>
+  <div id="quest-panel" class="panel">
+    <div id="quest-head">
+      <span id="quest-step"></span>
+      <button id="quest-skip" class="dev-only dev-skip" type="button">Dev: naar de eindscène</button>
+      <button id="quest-close" type="button">Stoppen</button>
+    </div>
+    <h2 id="quest-title"></h2>
+    <p id="quest-instruction"></p>
+    <div id="quest-stage"></div>
+    <p id="quest-feedback" role="status" aria-live="polite"></p>
+  </div>
+</div>
+
+<style>
+/* Conversation: the 3D view of whoever you talk to fills the screen; their words are typed in a terminal box below */
+body.talking #scoreboard, body.talking #controls, body.talking #start-screen, body.talking #prompt, body.talking #toast { display: none; }
+#dialogue { position: fixed; inset: 0; z-index: 11; display: grid; grid-template-columns: 1fr minmax(220px, 320px); grid-template-rows: 1fr auto; gap: 16px; padding: 20px; pointer-events: none; background: linear-gradient(transparent 55%, rgba(0, 0, 0, 0.55)); }
+#dialogue > * { pointer-events: auto; }
+#dialogue-line { grid-column: 1; grid-row: 2; padding: 12px 18px 14px; background: #000; border: 2px solid var(--terminal); min-height: 118px; cursor: pointer; }
+#dialogue-speaker { margin: 0 0 2px; font: 400 1.25rem/1 var(--pixel); color: var(--terminal); opacity: 0.75; text-transform: uppercase; letter-spacing: 0.1em; }
+#dialogue-text { margin: 0; font: 400 1.75rem/1.15 var(--pixel); color: var(--terminal); max-width: 70ch; }
+#dialogue-text::after { content: "_"; animation: caret 0.8s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+#dialogue-answers { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; }
+#dialogue-answers.waiting { visibility: hidden; }
+#dialogue-question { margin: 0; padding: 8px 12px; background: var(--terminal); color: #000; font: 400 1.5rem/1.1 var(--pixel); text-align: center; }
+#dialogue-choices { display: flex; flex-direction: column; gap: 8px; }
+#dialogue-choices button { padding: 9px 12px; background: #000; color: var(--terminal); border: 2px solid var(--terminal); border-radius: 0; font: 400 1.45rem/1.1 var(--pixel); text-align: left; }
+#dialogue-choices button:hover, #dialogue-choices button:focus-visible { background: var(--terminal); color: #000; outline: none; }
+@media (max-width: 640px) { #dialogue { grid-template-columns: 1fr; grid-template-rows: 1fr auto auto; } #dialogue-answers { grid-column: 1; grid-row: 3; } #dialogue-text { font-size: 1.45rem; } }
+</style>
+<div id="dialogue" role="dialog" aria-modal="true" aria-labelledby="dialogue-speaker" hidden>
+  <div id="dialogue-line">
+    <p id="dialogue-speaker"></p>
+    <p id="dialogue-text" aria-live="polite"></p>
+  </div>
+  <div id="dialogue-answers">
+    <p id="dialogue-question"></p>
+    <div id="dialogue-choices"></div>
+  </div>
+</div>
+
+<style>
+#chase-hud { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 5; padding: 10px 18px; display: flex; gap: 14px; align-items: center; background: rgba(120, 16, 16, 0.92); border-color: #ff8a70; font: 700 1.1rem/1 var(--display); }
+#chase-hearts { color: #ff6b6b; font-size: 1.5rem; letter-spacing: 0.1em; }
+#chase-seconds { font-variant-numeric: tabular-nums; }
+#thought { position: fixed; z-index: 6; transform: translate(-50%, -100%); margin: -14px 0 0; max-width: 240px; padding: 10px 14px; background: #ffffff; color: #1b1c1f; border-radius: 18px; font: 600 0.95rem/1.3 var(--body); text-align: center; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); pointer-events: none; }
+#thought::after { content: ""; position: absolute; left: 50%; bottom: -16px; width: 12px; height: 12px; margin-left: -14px; border-radius: 50%; background: #ffffff; box-shadow: 12px 10px 0 -3px #ffffff; }
+#blackout { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.4s; }
+#blackout.dark { opacity: 1; pointer-events: auto; }
+#dance-hud { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); z-index: 5; width: min(560px, calc(100% - 32px)); padding: 12px 16px; display: flex; gap: 14px; align-items: center; }
+#dance-hud[data-tone="good"] { border-color: #7fe0a0; }
+#dance-hud[data-tone="bad"] { border-color: #ff5a3c; background: rgba(90, 24, 16, 0.9); }
+#dance-arrow { width: 72px; height: 72px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font: 700 2.8rem/1 var(--display); }
+#dance-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#dance-side p { margin: 0; font-size: 0.85rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+#dance-timer { height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#dance-timer-fill { height: 100%; width: 100%; background: var(--accent); }
+#dance-keys { display: grid; grid-template-columns: repeat(2, 40px); gap: 4px; }
+#dance-keys button { height: 30px; font: 700 1rem/1 var(--display); }
+body.dev #dance-dev { display: flex; flex-direction: column; gap: 4px; }
+</style>
+<div id="chase-hud" class="panel" role="status" hidden>Ontwijk Guus! <span id="chase-hearts"></span><span id="chase-seconds"></span></div>
+<p id="thought" hidden></p>
+<div id="blackout" aria-hidden="true"></div>
+<div id="dance-hud" class="panel" hidden>
+  <div id="dance-arrow" aria-live="polite"></div>
+  <div id="dance-side">
+    <p>Druk op het pijltje dat je ziet, voordat de balk leeg is</p>
+    <div id="dance-timer"><div id="dance-timer-fill"></div></div>
+    <p id="dance-score"></p>
+  </div>
+  <div id="dance-keys">
+    <button type="button" class="panel" data-code="ArrowLeft" aria-label="Links">&larr;</button>
+    <button type="button" class="panel" data-code="ArrowRight" aria-label="Rechts">&rarr;</button>
+    <button type="button" class="panel" data-code="ArrowUp" aria-label="Omhoog">&uarr;</button>
+    <button type="button" class="panel" data-code="ArrowDown" aria-label="Omlaag">&darr;</button>
+  </div>
+  <div id="dance-dev" class="dev-only">
+    <button id="dance-skip-good" class="dev-skip" type="button">Dev: goed einde</button>
+    <button id="dance-skip-bad" class="dev-skip" type="button">Dev: slecht einde</button>
+  </div>
+</div>
+
+<style>
+#pool-game { position: fixed; inset: 0; z-index: 10; background: #14121a; }
+#pool-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+#pool-top { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+#pool-status { padding: 12px 16px; max-width: 640px; display: flex; flex-direction: column; gap: 4px; }
+#pool-status h2 { margin: 0; font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#pool-info { margin: 0; color: var(--ink-soft); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+#pool-message { margin: 0; font-weight: 600; }
+#pool-buttons { display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; }
+#pool-buttons button, #pool-back { height: 44px; padding: 0 14px; font: 600 0.9rem/1 var(--display); }
+#pool-banner { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.9); margin: 0; padding: 20px 34px; max-width: calc(100% - 32px); background: #ffd23a; color: #14121a; border-radius: 14px; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.55); text-align: center; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
+#pool-banner[data-tone="win"] { background: #1f8a4c; color: #ffffff; }
+#pool-banner[data-tone="lose"] { background: #d81f1f; color: #fff6e0; }
+#pool-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#pool-confetti i { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 2px; animation: confetti-fall 3s linear forwards; }
+@keyframes confetti-fall { to { transform: translateY(110vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) { #pool-confetti { display: none; } }
+#pool-banner.visible { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#pool-banner strong { display: block; font: 700 clamp(1.6rem, 5vw, 3rem)/1.1 var(--display); text-transform: uppercase; }
+#pool-banner span { display: block; margin-top: 6px; font-size: clamp(0.95rem, 2vw, 1.2rem); font-weight: 600; }
+#pool-bottom { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+#pool-power { width: min(360px, 100%); height: 18px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); border: 1px solid var(--panel-edge); overflow: hidden; }
+#pool-power-fill { height: 100%; width: 0; background: linear-gradient(90deg, #7fe0a0, #ffd23a, #ff5a3c); }
+#pool-shoot:disabled { opacity: 0.35; }
+#pool-shoot, #pool-back { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px; padding: 0 22px; height: 48px; font: 700 1rem/1 var(--display); touch-action: none; user-select: none; }
+</style>
+<div id="pool-game" role="dialog" aria-modal="true" aria-labelledby="pool-title" hidden>
+  <canvas id="pool-canvas" aria-label="Pooltafel vanuit je eigen ogen"></canvas>
+  <div id="pool-top">
+    <div id="pool-status" class="panel">
+      <h2 id="pool-title">Opdracht 1: Potje poolen</h2>
+      <p id="pool-info"></p>
+      <p id="pool-message" role="status" aria-live="polite"></p>
+    </div>
+    <div id="pool-buttons">
+      <button id="pool-view" class="panel" type="button">Bovenaanzicht</button>
+      <button id="pool-skip" class="dev-only dev-skip" type="button">Dev: naar de eindscène</button>
+      <button id="pool-restart" class="panel" type="button">Opnieuw opzetten</button>
+      <button id="pool-close" class="panel" type="button">Pauze</button>
+    </div>
+  </div>
+  <div id="pool-confetti" aria-hidden="true"></div>
+  <p id="pool-banner" role="status"><strong></strong><span></span></p>
+  <div id="pool-bottom">
+    <div id="pool-power" aria-hidden="true"><div id="pool-power-fill"></div></div>
+    <button id="pool-shoot" type="button">Stoot (houd ingedrukt)</button>
+    <button id="pool-back" type="button" hidden>Terug naar de hangout</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
