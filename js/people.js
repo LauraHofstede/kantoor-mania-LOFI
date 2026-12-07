@@ -45,7 +45,7 @@ export function nameTag(name) {
   ctx.fillText(name, 128, 38);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: true }));
   tag.scale.set(0.9, 0.25, 1);
   tag.renderOrder = 30;
   return tag;

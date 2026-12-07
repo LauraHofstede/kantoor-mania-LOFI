@@ -5,10 +5,14 @@ import { buildWall, door, windowAt } from './walls.js';
 import { PoolTable } from './pool.js';
 import { buildGoats } from './goats.js';
 import { buildCat } from './cat.js';
+import { grassTexture, carpetTexture, tileTexture, plasterTexture, tile } from './textures.js';
 
 const GLASS = { transparent: true, opacity: 0.4, roughness: 0.1 };
 const METAL = { metalness: 0.6, roughness: 0.35 };
 const GROUND_Y = -0.02;
+const LAWN = { reach: 240, tileSize: 2.4 };
+const ROOF = { overhang: 0.4, thickness: 0.18, color: 0x4a4744 };
+const FLOORS = { carpet: { color: COLORS.carpet, tileSize: 1.1 }, tiles: { color: COLORS.carpetHall, tileSize: 1.2 } };
 // South wall of the kitchen, in line with the south wall of the pool room
 const KITCHEN_SOUTH = 11.3;
 const BOTTLE_COLORS = [0xc98a2b, 0x2f7a46, 0xe8e2d0, 0x7a3b1c, 0x2a56b8, 0xd9b44a, 0xa3261d];
@@ -34,6 +38,10 @@ export function buildWorld(scene) {
   const world = {
     root: new THREE.Group(),
     colliders: [],
+    // Full-height walls and windows: what the third-person camera may not look through or sit inside
+    cameraBlockers: [],
+    // The rooms, as rectangles: used for the floors, the ceiling and to know what is indoors
+    rooms: ROOMS.map((room) => room.area),
     walls: new Map(),
     doors: [],
     interactables: [],
@@ -46,7 +54,9 @@ export function buildWorld(scene) {
   scene.add(world.root);
 
   buildFloors(world);
+  buildCeiling(world);
   WALLS.forEach((spec) => buildWall(world, spec));
+  material(COLORS.wall).map = plasterTexture();
   buildRamp(world);
   buildLounge(world);
   buildDjBooth(world);
@@ -72,14 +82,37 @@ function interactable(world, id, prompt, zone, reach) {
   world.interactables.push({ id, prompt, zone, reach });
 }
 
+// Every room as a rectangle, with the kind of floor in it
+const ROOMS = [
+  { area: rect(WEST, 0, 12, 8.2), floor: 'carpet' },
+  { area: rect(6.8, 8.2, 12, 11.3), floor: 'carpet' },
+  { area: rect(WEST, 8.2, 6.8, 9.4), floor: 'tiles' },
+  { area: rect(1, 9.4, 6.8, 10.5), floor: 'tiles' },
+  { area: rect(1, 10.5, 3.3, 12), floor: 'tiles' },
+  { area: rect(3.3, 10.5, 6.8, KITCHEN_SOUTH), floor: 'tiles' },
+];
+
+/** Lawn to the horizon, carpet in the living room and pool room, tiles in the hall and kitchen. */
 function buildFloors({ root }) {
-  slab(root, -25, -25, 36, 36, -0.3, GROUND_Y, COLORS.grass, SHARP);
-  slab(root, WEST, 0, 12, 8.2, -0.1, 0, COLORS.carpet, SHARP);
-  slab(root, 6.8, 8.2, 12, 11.3, -0.1, 0, COLORS.carpet, SHARP);
-  slab(root, WEST, 8.2, 6.8, 9.4, -0.1, 0, COLORS.carpetHall, SHARP);
-  slab(root, 1, 9.4, 6.8, 10.5, -0.1, 0, COLORS.carpetHall, SHARP);
-  slab(root, 1, 10.5, 3.3, 12, -0.1, 0, COLORS.carpetHall, SHARP);
-  slab(root, 3.3, 10.5, 6.8, KITCHEN_SOUTH, -0.1, 0, COLORS.carpetHall, SHARP);
+  const lawn = slab(root, -LAWN.reach, -LAWN.reach, LAWN.reach, LAWN.reach, -0.3, GROUND_Y, COLORS.grass, SHARP);
+  tile(lawn, grassTexture(), (LAWN.reach * 2) / LAWN.tileSize, (LAWN.reach * 2) / LAWN.tileSize);
+  const textures = { carpet: carpetTexture(), tiles: tileTexture() };
+  for (const { area, floor } of ROOMS) {
+    const mesh = slab(root, area.x0, area.z0, area.x1, area.z1, -0.1, 0, COLORS.carpet, SHARP);
+    const tileSize = FLOORS[floor].tileSize;
+    tile(mesh, textures[floor], (area.x1 - area.x0) / tileSize, (area.z1 - area.z0) / tileSize, FLOORS[floor].color);
+  }
+}
+
+/** One flat ceiling over all rooms. Hidden while the start menu looks down into the house. */
+function buildCeiling(world) {
+  world.ceiling = new THREE.Group();
+  for (const area of world.rooms) {
+    slab(world.ceiling, area.x0 - 0.08, area.z0 - 0.08, area.x1 + 0.08, area.z1 + 0.08, WALL.height, WALL.height + 0.14, 0xf3efe6, SHARP);
+    // The roof on top of it sticks out over the walls
+    slab(world.ceiling, area.x0 - ROOF.overhang, area.z0 - ROOF.overhang, area.x1 + ROOF.overhang, area.z1 + ROOF.overhang, WALL.height + 0.14, WALL.height + 0.14 + ROOF.thickness, ROOF.color, SHARP);
+  }
+  world.root.add(world.ceiling);
 }
 
 function buildRamp(world) {

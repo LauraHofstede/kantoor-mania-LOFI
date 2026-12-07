@@ -34,6 +34,7 @@ export function buildWall(world, spec) {
     if (b - a < 1e-3) return;
     piece(a, b, 0, WALL.height);
     world.colliders.push(span(a, b));
+    world.cameraBlockers.push(span(a, b));
   };
 
   let cursor = spec.from - half;
@@ -46,8 +47,10 @@ export function buildWall(world, spec) {
       piece(opening.from, opening.to, opening.bottom, opening.top, COLORS.glass,
         { transparent: true, opacity: 0.3, roughness: 0.1 }, 0.02);
       world.colliders.push(span(opening.from, opening.to));
+      world.cameraBlockers.push(span(opening.from, opening.to));
     } else {
       world.doors.push(buildDoor(group, spec, opening));
+      world.cameraBlockers.push(span(opening.from, opening.to)); // the camera stays on the player's side of a doorway
     }
     cursor = opening.to;
   }

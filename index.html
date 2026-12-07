@@ -2,8 +2,8 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kantoor Mania</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Kantoor Mania 3D</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Figtree:wght@400;600&family=VT323&display=swap" rel="stylesheet">
 <style>
@@ -94,6 +94,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   <button id="rotate-right" class="panel" type="button" aria-label="Draai camera naar rechts">&#8631;</button>
   <button id="zoom-in" class="panel" type="button" aria-label="Zoom in">+</button>
   <button id="zoom-out" class="panel" type="button" aria-label="Zoom uit">&minus;</button>
+  <button id="view-toggle" class="panel" type="button" title="Wissel van gezichtspunt (V)">POV: achter je</button>
   <button id="mute-toggle" class="panel" type="button" aria-pressed="false">Geluid uit</button>
   <button id="dev-toggle" class="panel" type="button" aria-pressed="false">Dev</button>
   <button id="action-button" class="panel" type="button" disabled>Actie</button>
@@ -446,12 +447,60 @@ body.menu #game { filter: brightness(0.5) saturate(0.85) blur(3px); }
   </div>
 </section>
 
+<style>
+/* Phones and tablets (body.touch): a joystick, larger targets, a compact HUD and a hint to hold the phone sideways. */
+#stick, #rotate-hint { display: none; }
+.touch-only { display: none; }
+body.touch { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.touch #game { touch-action: none; }
+body.touch button { touch-action: manipulation; }
+body.touch .touch-only { display: list-item; }
+body.touch .keys-only, body.touch #prompt kbd, body.touch #dev-toggle { display: none; }
+body.touch #stick { display: block; position: fixed; left: max(20px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: 124px; height: 124px; border-radius: 50%; background: rgba(20, 22, 30, 0.42); border: 2px solid rgba(255, 255, 255, 0.35); touch-action: none; z-index: 5; }
+#stick-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255, 255, 255, 0.82); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4); pointer-events: none; }
+body.touch.menu #stick, body.touch.talking #stick { display: none; }
+body.touch #controls { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); max-width: 250px; gap: 6px; }
+body.touch #controls button { min-width: 44px; height: 44px; padding: 0 10px; font-size: 0.85rem; }
+body.touch #controls #action-button { order: 9; width: 84px; height: 84px; border-radius: 50%; font-size: 1.05rem; padding: 0; }
+body.touch #prompt { bottom: max(14px, env(safe-area-inset-bottom)); max-width: calc(100% - 430px); font-size: 0.9rem; padding: 8px 12px; }
+body.touch #scoreboard { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); padding: 8px 12px; gap: 4px; max-width: 46vw; }
+body.touch #scoreboard h1 { font-size: 0.95rem; }
+body.touch #scoreboard dl { display: none; }
+body.touch #start-screen { bottom: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); max-height: calc(100% - 16px); overflow-y: auto; }
+@media (max-height: 480px) {
+  #menu-title { font-size: min(15vw, 30vh); }
+  #title-view { gap: 8px; }
+  #menu-byline { margin-bottom: 4px; }
+  #creator-view header, #creator-view footer { padding: 8px 14px; }
+  #creator-preview { min-height: 150px; }
+  #credits h2 { font-size: min(11vw, 26vh); }
+}
+@media (orientation: portrait) {
+  body.touch #rotate-hint { display: grid; position: fixed; inset: 0; z-index: 200; place-items: center; align-content: center; gap: 18px; padding: 24px; background: #14161e; text-align: center; }
+}
+#rotate-phone { width: 74px; height: 124px; border: 5px solid var(--ink); border-radius: 14px; animation: rotate-phone 2.4s ease-in-out infinite; }
+#rotate-hint p { margin: 0; font: 700 1.3rem/1.3 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+#rotate-hint small { color: var(--ink-soft); font-size: 0.95rem; }
+@keyframes rotate-phone { 0%, 25% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+</style>
+<div id="stick" aria-label="Joystick om te lopen"><div id="stick-knob"></div></div>
+<div id="rotate-hint" role="alert">
+  <div id="rotate-phone" aria-hidden="true"></div>
+  <p>Draai je telefoon</p>
+  <small>Kantoor Mania speel je met je telefoon op zijn kant.</small>
+</div>
+
 <aside id="start-screen" class="panel">
   <h2>Zo speel je</h2>
   <ul>
-    <li><b>WASD</b> om te lopen, of klik op de vloer</li>
-    <li><b>E</b> of de knop Actie bij de ramp, de bar, het DJ-hok, de pooltafel, het dartbord en de tv</li>
-    <li><b>Pijltjes links en rechts</b> draaien de ruimte, scrollen zoomt</li>
+    <li class="keys-only"><b>WASD</b> om te lopen: W is vooruit, de camera kijkt met je mee</li>
+    <li class="touch-only"><b>Joystick linksonder</b> om te lopen, of tik op de grond</li>
+    <li class="touch-only"><b>Veeg over het beeld</b> om rond te kijken</li>
+    <li class="touch-only">De ronde knop <b>Actie</b> bij alles waar je iets mee kunt doen</li>
+    <li class="keys-only"><b>E</b> of de knop Actie bij de ramp, de bar, het DJ-hok, de pooltafel, het dartbord en de tv</li>
+    <li class="keys-only"><b>Sleep met de muis</b> of gebruik de <b>pijltjes links en rechts</b> om rond te kijken, scrollen zoomt</li>
+    <li class="keys-only">De knop <b>POV</b> of de toets <b>V</b> wisselt tussen achter je poppetje en van bovenaf</li>
+    <li class="touch-only">De knop <b>POV</b> wisselt tussen achter je poppetje en van bovenaf</li>
   </ul>
   <button id="start-button" type="button">Begrepen</button>
 </aside>

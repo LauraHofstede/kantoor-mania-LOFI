@@ -20,16 +20,35 @@ import { DartsGame } from './dartsgame.js';
 import { KaraokeQuest } from './karaokequest.js';
 import { Sfx } from './sfx.js';
 import { IntruderGoat } from './intruder.js';
+import { buildScenery } from './scenery.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { lookFrom, validChoices } from './looks.js';
 import {
   Dialogue, SPEAKERS, lauraTakesOrders, MENNO_INVITES, MENNO_WAITS, MENNO_MID_GAME, MENNO_INJURED,
   GUUS_GRUMPY, GUUS_SAYS_DANCE, MONIQUE_TOO_HOT, smallTalk,
 } from './dialogue.js';
-import { mixUpWalkKeys, restoreWalkKeys, resolveWalkKey } from './controls.js';
+import { mixUpWalkKeys, restoreWalkKeys, resolveWalkKey, resolveStick } from './controls.js';
 
-const CAMERA = { distance: 30, height: 21.2, startAngle: Math.PI * 1.25, turnSpeed: 6, followSpeed: 5 };
-const ZOOM = { start: 11, min: 5, max: 20, step: 1.15 };
+// The camera hangs behind the player. `zoom` is its distance in metres; angle 0 looks north, into the house.
+const CAMERA = {
+  fieldOfView: 58, startAngle: 0, startPitch: 0.2, minPitch: 0.02, maxPitch: 1.05, lookHeight: 1.62,
+  turnSpeed: 12, followSpeed: 14, easeOutSpeed: 5, keyTurnPerSecond: 2.3, autoTurnPerSecond: 1.2, buttonTurn: Math.PI / 4,
+  dragTurn: 0.006, dragTilt: 0.004, wallMargin: 0.22, ceilingGap: 0.3, sampleStep: 0.1, hidePlayerWithin: 0.95,
+};
+const CAMERA_ARM = new THREE.Vector3();
+const TOP_EASE = { turn: 6, follow: 5 };
+const ZOOM_STEP = 1.15;
+// Two points of view. `follow` walks along behind the player; `top` is the dollhouse view from above,
+// where walls towards the camera drop away. Zoom is a distance in metres in one and the width of the view in the other.
+const VIEWS = {
+  follow: { label: 'POV: achter je', zoom: { start: 3.6, min: 1.8, max: 9 }, djZoom: 4.5, finaleZoom: 4.6 },
+  top: { label: 'POV: van boven', zoom: { start: 11, min: 5, max: 20 }, djZoom: 15, finaleZoom: 7, distance: 30, height: 21.2, turnStep: Math.PI / 2 },
+};
+const SAVED_VIEW_KEY = 'kantoor-mania-pov';
 const SCRATCH_COLOR = new THREE.Color();
+// Where no grass blades should grow, besides inside the house
+const POND_AREA = { x0: 9.5, z0: 13.2, x1: 12.9, z1: 16.6 };
+const PATH_AREA = { x0: 2.0, z0: 12, x1: 3.1, z1: 17.2 };
 const SKY = { day: new THREE.Color(0x9fc4e8), party: new THREE.Color(0x0b0d18) };
 const WORLD_BOUNDS = { x0: -5, z0: -5, x1: 16, z1: 17 };
 // The Amaretto Sour the player mixes in opdracht 2
@@ -39,12 +58,13 @@ const BAR_QUEST_PROMPT = "Opdracht 2: maak Laura's favoriete drankje";
 const POOL_PROMPTS = { talkFirst: 'Praat eerst met Menno', needCue: 'Pak eerst een keu van de muur naast het dartbord', takeCue: 'Opdracht 1: pak een keu', resume: 'Verder met het potje poolen', play: 'Speel een potje pool' };
 const MOVE_KEYS = { KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0] };
 const TURN_KEYS = { ArrowLeft: -1, ArrowRight: 1, KeyQ: -1, KeyR: 1 };
+const DRAG_START_PIXELS = 6;
+const PHONE = { pixelRatio: 1.5, shadowMapSize: 1024, stickDeadZone: 0.18 };
 const SKATE_KEYS = ['ArrowUp', 'ArrowDown'];
 const BROKEN_WRIST_SECONDS = 60;
 // Which room lights each of the four console lamp buttons switches
 const LAMP_GROUPS = [[0, 4], [1, 2], [3], [5]];
 const LAMP_INTENSITY = 16;
-const DJ_ZOOM = 15;
 const DRINK = { sips: 5, tipsySeconds: 30, fadeSeconds: 4 };
 const TIPSY = { roll: 0.1, sway: 0.45, zoomPulse: 0.05, stagger: 0.6 };
 const TIPSY_MESSAGE = 'Oeps, Laura gebruikt geen maatbeker. Het recept is iets te sterk';
@@ -68,18 +88,19 @@ const DAY = {
   driftPerSecond: 0.4,
   nightFrom: 0.7,
   lampPower: 13,
+  lampsByDay: 0.4,
   stages: [
     { at: 0, sky: 0x9fc4e8, sun: 0xfff2dc, sunPower: 2.6, skyPower: 1.1 },
     { at: 0.45, sky: 0xf6c38a, sun: 0xffc98a, sunPower: 2.1, skyPower: 0.95 },
     { at: 0.75, sky: 0x7a5a8f, sun: 0xff9466, sunPower: 1.1, skyPower: 0.7 },
-    { at: 1, sky: 0x101633, sun: 0x8fa8ff, sunPower: 0.4, skyPower: 0.5 },
+    { at: 1, sky: 0x101633, sun: 0x8fa8ff, sunPower: 0.75, skyPower: 0.7 },
   ],
 };
 const HOUSE_LAMPS = [[2.5, 4.5], [5, 6], [9.5, 8], [4.6, 9.8], [2.2, 10.6]];
 const FIREFLIES = { count: 46, size: 5, color: 0xfff27a };
-const FINALE = { delaySeconds: 4, danceSeconds: 6, creditsDelayMs: 900, zoom: 7, centre: { x: 3.8, z: 4.6 }, spacing: 0.7, confettiPieces: 90 };
+const FINALE = { delaySeconds: 4, danceSeconds: 6, creditsDelayMs: 900, facing: Math.PI * 1.25, centre: { x: 3.8, z: 4.6 }, spacing: 0.7, confettiPieces: 90 };
 // Behind the start menu the camera circles slowly round the whole building
-const MENU_VIEW = { zoom: 17, turnPerSecond: 0.12 };
+const MENU_VIEW = { zoom: 27, pitch: 0.6, turnPerSecond: 0.12 };
 const SAVED_LOOK_KEY = 'kantoor-mania-poppetje';
 
 class Game {
@@ -87,13 +108,22 @@ class Game {
     this.hud = hud;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // Phones have small, dense screens and less power: render a little coarser there
+    this.isPhone = matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.isPhone ? PHONE.pixelRatio : 2));
+    this.stick = { right: 0, forward: 0 };
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.9;
 
     this.scene = new THREE.Scene();
     this.scene.background = SKY.day.clone();
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 120);
+    this.followCamera = new THREE.PerspectiveCamera(CAMERA.fieldOfView, 1, 0.1, 700);
+    this.topCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 160);
+    this.viewMode = 'follow';
+    // Soft reflections of a lit room on every surface, so materials do not look flat
+    this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     this.talkCamera = new THREE.PerspectiveCamera(TALK_VIEW.fieldOfView, 1, 0.1, 80);
     this.talk = null;
     // Soft light from the camera, so the face you talk to is never in shadow
@@ -101,16 +131,20 @@ class Game {
     this.scene.add(this.talkLight);
     this.cameraAngle = CAMERA.startAngle;
     this.cameraAngleGoal = CAMERA.startAngle;
+    this.cameraPitch = CAMERA.startPitch;
     this.cameraFocus = new THREE.Vector3();
-    this.zoom = ZOOM.start;
+    this.zoom = VIEWS.follow.zoom.start;
+    this.cameraReach = this.zoom;
 
     this.#addLights();
     this.world = buildWorld(this.scene);
+    this.scenery = buildScenery(this.scene, [...this.world.rooms, POND_AREA, PATH_AREA], this.isPhone);
     this.player = new Player(this.scene);
     this.npcs = new Npcs(this.scene, this.world);
     this.intruder = new IntruderGoat(this.world);
     this.goatRaid = null;
     this.hasHadGoatRaid = false;
+    this.hasBeenInside = false;
     this.sfx = new Sfx();
     this.stepDistance = 0;
     this.dayNow = 0;
@@ -239,28 +273,71 @@ class Game {
     this.isInMenu = true;
     this.#pause(false);
     this.zoom = MENU_VIEW.zoom;
-    this.resize();
+    this.cameraReach = MENU_VIEW.zoom;
   }
 
   /** Leaves the menu and drops the player into the world with the figure they put together. */
   join(look) {
     this.player.setLook(look);
+    this.player.group.rotation.y = Math.PI; // back to the camera, looking at the house
     this.isInMenu = false;
     this.cameraAngle = CAMERA.startAngle;
     this.cameraAngleGoal = CAMERA.startAngle;
     this.cameraFocus.copy(this.player.group.position);
-    this.zoom = ZOOM.start;
+    this.zoom = VIEWS[this.viewMode].zoom.start;
+    this.cameraReach = CAMERA.sampleStep;
+    if (this.#isTopView) this.cameraAngleGoal = this.cameraAngle = this.#nearestDiagonal(this.cameraAngle);
     this.resize();
     this.#resume();
   }
 
+  /** The camera in use: the menu always shows the house through the follow camera. */
+  get camera() { return this.#isTopView ? this.topCamera : this.followCamera; }
+
+  get #isTopView() { return this.viewMode === 'top' && !this.isInMenu; }
+
+  /** Switches between walking along behind the player and the dollhouse view from above. */
+  setViewMode(mode) {
+    if (mode === this.viewMode) return;
+    const zoomShare = this.zoom / VIEWS[this.viewMode].zoom.start; // keeps a temporary zoom, like at the DJ booth, in proportion
+    this.viewMode = mode;
+    if (this.isInMenu) return;
+    this.zoom = VIEWS[mode].zoom.start * zoomShare;
+    this.cameraReach = CAMERA.sampleStep;
+    if (mode === 'top') this.cameraAngleGoal = this.#nearestDiagonal(this.cameraAngleGoal);
+    this.player.group.visible = !this.talk;
+    this.resize();
+  }
+
+  /** The dollhouse view only looks along the diagonals of the house. */
+  #nearestDiagonal(angle) {
+    const step = VIEWS.top.turnStep;
+    return Math.round((angle - step / 2) / step) * step + step / 2;
+  }
+
+  /** Turns the view a step: -1 looks further left, 1 further right. From above, a step is a quarter turn of the house. */
   rotateCamera(direction) {
-    this.cameraAngleGoal += direction * Math.PI / 2;
+    if (this.#isTopView) this.cameraAngleGoal += direction * VIEWS.top.turnStep;
+    else this.cameraAngleGoal -= direction * CAMERA.buttonTurn;
+  }
+
+  /** On-screen joystick: `right` and `forward` each run from -1 to 1; (0, 0) lets go. */
+  setStick(right, forward) {
+    this.stick.right = right;
+    this.stick.forward = forward;
+  }
+
+  /** Mouse or finger drag: look round and up or down, following the pointer directly. */
+  lookBy(pixelsRight, pixelsDown) {
+    if (this.#isTopView) return;
+    this.cameraAngleGoal -= pixelsRight * CAMERA.dragTurn;
+    this.cameraAngle = this.cameraAngleGoal;
+    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + pixelsDown * CAMERA.dragTilt, CAMERA.minPitch, CAMERA.maxPitch);
   }
 
   changeZoom(direction) {
-    const factor = direction > 0 ? ZOOM.step : 1 / ZOOM.step;
-    this.zoom = THREE.MathUtils.clamp(this.zoom * factor, ZOOM.min, ZOOM.max);
+    const { min, max } = VIEWS[this.viewMode].zoom;
+    this.zoom = THREE.MathUtils.clamp(this.zoom * (direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP), min, max);
     this.resize();
   }
 
@@ -296,11 +373,13 @@ class Game {
     if (width === 0 || height === 0) return;
     this.renderer.setSize(width, height, false);
     const aspect = width / height;
-    this.camera.top = this.zoom / 2;
-    this.camera.bottom = -this.zoom / 2;
-    this.camera.left = (-this.zoom * aspect) / 2;
-    this.camera.right = (this.zoom * aspect) / 2;
-    this.camera.updateProjectionMatrix();
+    this.followCamera.aspect = aspect;
+    this.followCamera.updateProjectionMatrix();
+    this.topCamera.top = this.zoom / 2;
+    this.topCamera.bottom = -this.zoom / 2;
+    this.topCamera.left = (-this.zoom * aspect) / 2;
+    this.topCamera.right = (this.zoom * aspect) / 2;
+    this.topCamera.updateProjectionMatrix();
     this.talkCamera.aspect = aspect;
     this.talkCamera.updateProjectionMatrix();
   }
@@ -334,7 +413,6 @@ class Game {
     updateDoors(this.world.doors, [this.player, ...this.npcs.doorOpeners, ...this.#animalsOnTheMove()], dt);
 
     this.#updateCamera(dt);
-    this.#updateWalls(dt);
     this.#updateMood(dt);
     this.#updatePrompt();
     const view = this.talk ? this.talkCamera : this.camera;
@@ -349,6 +427,8 @@ class Game {
       this.player.standUp();
     }
     const [dirX, dirZ] = this.#stagger(...this.#moveDirection());
+    // Walking sideways slowly swings the view along, so the camera ends up behind the player again
+    if (!this.#isTopView && this.#heldTurn() === 0) this.cameraAngleGoal -= this.strafe * CAMERA.autoTurnPerSecond * dt;
     const before = { x: this.player.x, z: this.player.z };
     this.player.walk(dirX, dirZ, dt, this.world.colliders);
     const position = this.player.group.position;
@@ -378,6 +458,10 @@ class Game {
       const axis = MOVE_KEYS[resolveWalkKey(code)];
       if (axis) { right += axis[0]; forward += axis[1]; }
     }
+    const [stickRight, stickForward] = resolveStick(this.stick.right, this.stick.forward);
+    right += stickRight;
+    forward += stickForward;
+    this.strafe = THREE.MathUtils.clamp(right, -1, 1);
     if (right !== 0 || forward !== 0) {
       this.moveTarget = null;
       const sin = Math.sin(this.cameraAngleGoal);
@@ -498,23 +582,95 @@ class Game {
     this.wasAtStairs = atStairs;
   }
 
+  /**
+   * Third-person camera: behind and above the player, at `cameraAngle` round them and `cameraPitch` up.
+   * Arrow keys turn it, walls and the ceiling pull it in, and in the menu it circles the whole house instead.
+   */
   #updateCamera(dt) {
-    const turn = this.reducedMotion ? 1 : Math.min(1, CAMERA.turnSpeed * dt);
-    this.cameraAngle += (this.cameraAngleGoal - this.cameraAngle) * turn;
+    const ease = (speed) => (this.reducedMotion ? 1 : Math.min(1, speed * dt));
+    this.#updateWalls(dt);
+    if (this.#isTopView) {
+      this.#updateTopCamera(ease);
+      return;
+    }
     if (this.isInMenu && !this.reducedMotion) this.cameraAngleGoal += MENU_VIEW.turnPerSecond * dt;
+    if (!this.isPaused) this.cameraAngleGoal -= this.#heldTurn() * CAMERA.keyTurnPerSecond * dt;
+    this.cameraAngle += (this.cameraAngleGoal - this.cameraAngle) * ease(CAMERA.turnSpeed);
+
     const focus = this.isInMenu ? HOUSE_CENTER : this.player.group.position;
-    this.cameraFocus.x += (focus.x - this.cameraFocus.x) * Math.min(1, CAMERA.followSpeed * dt);
-    this.cameraFocus.z += (focus.z - this.cameraFocus.z) * Math.min(1, CAMERA.followSpeed * dt);
-    this.camera.position.set(
-      this.cameraFocus.x + Math.sin(this.cameraAngle) * CAMERA.distance,
-      CAMERA.height,
-      this.cameraFocus.z + Math.cos(this.cameraAngle) * CAMERA.distance,
-    );
-    this.camera.lookAt(this.cameraFocus.x, 0.8, this.cameraFocus.z);
+    this.cameraFocus.x += (focus.x - this.cameraFocus.x) * ease(CAMERA.followSpeed);
+    this.cameraFocus.z += (focus.z - this.cameraFocus.z) * ease(CAMERA.followSpeed);
+    this.cameraFocus.y = CAMERA.lookHeight + (this.isInMenu ? 0 : this.player.group.position.y);
+
+    const pitch = this.isInMenu ? MENU_VIEW.pitch : this.cameraPitch;
+    CAMERA_ARM.set(Math.sin(this.cameraAngle) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.cameraAngle) * Math.cos(pitch));
+    const reach = this.isInMenu ? this.zoom : this.#clearReach(this.cameraFocus, CAMERA_ARM, this.zoom);
+    // Pull in at once when something is in the way, ease back out when it is clear again
+    this.cameraReach += (reach - this.cameraReach) * (reach < this.cameraReach ? 1 : ease(CAMERA.easeOutSpeed));
+    this.camera.position.copy(this.cameraFocus).addScaledVector(CAMERA_ARM, this.cameraReach);
+    this.camera.lookAt(this.cameraFocus);
+    if (!this.talk && !this.isInMenu) this.player.group.visible = this.cameraReach > CAMERA.hidePlayerWithin;
     this.#wobbleCamera();
   }
 
-  /** Puts the conversation camera where the player stands, looking at the other person with the room behind them. */
+  /** The dollhouse view: a fixed, tilted look from far away that glides after the player. */
+  #updateTopCamera(ease) {
+    const { distance, height } = VIEWS.top;
+    const focus = this.player.group.position;
+    this.cameraAngle += (this.cameraAngleGoal - this.cameraAngle) * ease(TOP_EASE.turn);
+    this.cameraFocus.x += (focus.x - this.cameraFocus.x) * ease(TOP_EASE.follow);
+    this.cameraFocus.z += (focus.z - this.cameraFocus.z) * ease(TOP_EASE.follow);
+    this.topCamera.position.set(
+      this.cameraFocus.x + Math.sin(this.cameraAngle) * distance,
+      height,
+      this.cameraFocus.z + Math.cos(this.cameraAngle) * distance,
+    );
+    this.topCamera.lookAt(this.cameraFocus.x, 0.8, this.cameraFocus.z);
+    this.#wobbleCamera();
+  }
+
+  /**
+   * From above, walls between the camera and the rooms drop to a low stub and the roof comes off, like a dollhouse.
+   * Walking along behind the player, everything stands at full height.
+   */
+  #updateWalls(dt) {
+    const isCutAway = this.#isTopView && !this.talk; // in a conversation the walls stay up as backdrop
+    const towardCameraX = Math.sin(this.cameraAngleGoal);
+    const towardCameraZ = Math.cos(this.cameraAngleGoal);
+    for (const wall of this.world.walls.values()) {
+      const side = (wall.center.x - HOUSE_CENTER.x) * towardCameraX + (wall.center.z - HOUSE_CENTER.z) * towardCameraZ;
+      const isLowered = isCutAway && side > 0.3;
+      const goal = isLowered ? WALL.loweredScale : 1;
+      wall.group.scale.y += (goal - wall.group.scale.y) * Math.min(1, 10 * dt);
+      wall.decor.visible = !isLowered;
+    }
+    // The outside stairs would hide the sofa corner whenever the camera looks in over the west wall
+    this.world.stairs.visible = this.world.walls.get('west').decor.visible;
+    this.world.ceiling.visible = this.viewMode === 'follow' && !this.isInMenu;
+  }
+
+  /** -1, 0 or 1 for the turn keys held right now. */
+  #heldTurn() {
+    let turn = 0;
+    for (const code of this.keys) turn += TURN_KEYS[code] ?? 0;
+    return Math.sign(turn);
+  }
+
+  /** How far the camera can sit from `origin` along `arm` before it would be inside a wall or the ceiling. */
+  #clearReach(origin, arm, wanted) {
+    const { rooms, cameraBlockers } = this.world;
+    const within = (area, x, z, margin) => x > area.x0 - margin && x < area.x1 + margin && z > area.z0 - margin && z < area.z1 + margin;
+    for (let reach = CAMERA.sampleStep; reach <= wanted; reach += CAMERA.sampleStep) {
+      const x = origin.x + arm.x * reach;
+      const y = origin.y + arm.y * reach;
+      const z = origin.z + arm.z * reach;
+      const isInCeiling = y > WALL.height - CAMERA.ceilingGap && y < WALL.height + CAMERA.ceilingGap && rooms.some((room) => within(room, x, z, 0.1));
+      const isInWall = y < WALL.height && cameraBlockers.some((wall) => within(wall, x, z, CAMERA.wallMargin));
+      if (isInCeiling || isInWall) return Math.max(CAMERA.sampleStep, reach - CAMERA.sampleStep);
+    }
+    return wanted;
+  }
+
   #aimTalkCamera(person) {
     const them = person.group.position;
     let dirX = this.player.x - them.x;
@@ -596,21 +752,6 @@ class Game {
     this.hud.warn(finished.isQuestDrink ? TIPSY_MESSAGE : ORDERED_TIPSY_MESSAGE, 'note');
   }
 
-  /** Walls between the camera and the rooms drop to a low stub, like a dollhouse cutaway. */
-  #updateWalls(dt) {
-    const towardCameraX = Math.sin(this.cameraAngleGoal);
-    const towardCameraZ = Math.cos(this.cameraAngleGoal);
-    for (const wall of this.world.walls.values()) {
-      const side = (wall.center.x - HOUSE_CENTER.x) * towardCameraX + (wall.center.z - HOUSE_CENTER.z) * towardCameraZ;
-      const lowered = side > 0.3 && !this.talk; // in a conversation the walls stay up as backdrop
-      const goal = lowered ? WALL.loweredScale : 1;
-      wall.group.scale.y += (goal - wall.group.scale.y) * Math.min(1, 10 * dt);
-      wall.decor.visible = !lowered;
-    }
-    // The outside stairs would hide the sofa corner whenever the camera looks in over the west wall
-    this.world.stairs.visible = this.world.walls.get('west').decor.visible;
-  }
-
   #updateMood(dt) {
     const goal = this.lightEnabled.some(Boolean) ? Math.max(0.35, this.lightBrightness) : 0;
     this.partyBlend += (goal - this.partyBlend) * Math.min(1, 3 * dt);
@@ -619,8 +760,10 @@ class Game {
     this.sun.color.copy(this.daySun);
     this.sun.intensity = THREE.MathUtils.lerp(day.sunPower, 0.2, blend);
     this.sky.intensity = THREE.MathUtils.lerp(day.skyPower, 0.25, blend);
-    this.scene.background.lerpColors(this.daySky, SKY.party, blend);
-    for (const lamp of this.houseLamps) lamp.intensity = DAY.lampPower * day.night * (1 - blend * 0.7);
+    this.scenery.update({ top: this.daySky, night: day.night, cameraPosition: this.camera.position, dt });
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.5, 0.12, day.night) * (1 - blend * 0.6);
+    // Under the ceiling the rooms need their lamps by day as well, only brighter at night
+    for (const lamp of this.houseLamps) lamp.intensity = DAY.lampPower * Math.max(DAY.lampsByDay, day.night) * (1 - blend * 0.7);
     this.fireflies.material.opacity = day.night;
     this.fireflies.position.y = this.reducedMotion ? 0 : Math.sin(this.clock * 0.8) * 0.15;
 
@@ -793,7 +936,7 @@ class Game {
   #useDjBooth() {
     this.#pause(false);
     this.zoomBeforeDj = this.zoom;
-    this.zoom = Math.max(this.zoom, DJ_ZOOM);
+    this.zoom = Math.max(this.zoom, VIEWS[this.viewMode].djZoom);
     this.resize();
     this.djQuest.open();
   }
@@ -878,6 +1021,10 @@ class Game {
   // ---------- the goat that sneaks inside ----------
 
   #maybeStartGoatRaid() {
+    if (!this.hasBeenInside) {
+      this.hasBeenInside = true; // the game starts in the garden: walking in for the first time is not a raid yet
+      return;
+    }
     if (this.intruder.isInside || this.chase || this.finale?.stage) return;
     if (this.hasHadGoatRaid && Math.random() > GOAT_RAID.chanceAfterFirst) return;
     this.hasHadGoatRaid = true;
@@ -933,7 +1080,7 @@ class Game {
 
   #startFinale() {
     const finale = this.finale;
-    const facing = CAMERA.startAngle;
+    const facing = FINALE.facing;
     // A row across the screen: perpendicular to the direction the camera looks from
     const spots = [-2, -1, 0, 1, 2].map((place) => ({
       x: FINALE.centre.x + Math.cos(facing) * place * FINALE.spacing,
@@ -959,7 +1106,7 @@ class Game {
     cat.sitFacing(cat.x + towardCamera.x, cat.z + towardCamera.z);
 
     this.cameraAngleGoal = facing;
-    this.zoom = FINALE.zoom;
+    this.zoom = VIEWS[this.viewMode].finaleZoom;
     this.resize();
     this.lightEnabled.fill(true);
     this.audio.start();
@@ -1313,7 +1460,8 @@ class Game {
     this.sun.position.set(HOUSE_CENTER.x - 9, 16, HOUSE_CENTER.z - 5);
     this.sun.target.position.set(HOUSE_CENTER.x, 0, HOUSE_CENTER.z);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    const shadowMapSize = this.isPhone ? PHONE.shadowMapSize : 2048;
+    this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     const shadowCamera = this.sun.shadow.camera;
     shadowCamera.left = -13; shadowCamera.right = 13;
     shadowCamera.top = 13; shadowCamera.bottom = -13;
@@ -1321,6 +1469,47 @@ class Game {
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sky, this.sun, this.sun.target);
   }
+}
+
+/** Phones and tablets: a joystick to walk with, and landscape orientation where the browser lets us ask for it. */
+function setUpTouchControls(game, hud) {
+  if (!game.isPhone) return;
+  document.body.classList.add('touch');
+  const base = document.getElementById('stick');
+  const knob = document.getElementById('stick-knob');
+  const release = () => {
+    knob.style.transform = '';
+    game.setStick(0, 0);
+  };
+  const steer = (event) => {
+    const area = base.getBoundingClientRect();
+    const radius = area.width / 2;
+    let x = (event.clientX - area.left - radius) / radius;
+    let y = (event.clientY - area.top - radius) / radius;
+    const length = Math.hypot(x, y);
+    if (length > 1) { x /= length; y /= length; }
+    knob.style.transform = `translate(${x * radius * 0.6}px, ${y * radius * 0.6}px)`;
+    if (length < PHONE.stickDeadZone) game.setStick(0, 0);
+    else game.setStick(x, -y);
+  };
+  base.addEventListener('pointerdown', (event) => {
+    base.setPointerCapture(event.pointerId);
+    hud.hideStartScreen();
+    steer(event);
+  });
+  base.addEventListener('pointermove', (event) => { if (base.hasPointerCapture(event.pointerId)) steer(event); });
+  base.addEventListener('pointerup', release);
+  base.addEventListener('pointercancel', release);
+
+  // Full screen in landscape, where allowed (Android). Elsewhere the rotate hint asks the player to turn the phone.
+  document.getElementById('menu-start').addEventListener('click', async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+      await screen.orientation.lock('landscape');
+    } catch {
+      // Not supported or not permitted here: playing still works, the hint covers portrait
+    }
+  });
 }
 
 /** The figure the player made earlier, or null. Storage can be unavailable, so every access is guarded. */
@@ -1387,8 +1576,8 @@ function start() {
       game.interact();
     }
     if (event.code in TURN_KEYS) {
-      event.preventDefault();
-      game.rotateCamera(TURN_KEYS[event.code]);
+      event.preventDefault(); // behind the player, held turn keys are read every frame by the camera
+      if (game.viewMode === 'top') game.rotateCamera(TURN_KEYS[event.code]);
     }
     if (SKATE_KEYS.includes(event.code)) {
       event.preventDefault();
@@ -1398,7 +1587,28 @@ function start() {
   });
   addEventListener('keyup', (event) => game.keys.delete(event.code));
   addEventListener('blur', () => game.keys.clear());
-  canvas.addEventListener('pointerdown', (event) => { if (!game.isPaused) game.walkTo(event.clientX, event.clientY); });
+  // Drag on the view to look around; a click or tap without dragging walks to that spot
+  let drag = null;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (game.isPaused) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = { x: event.clientX, y: event.clientY, travelled: 0 };
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    drag.travelled += Math.hypot(dx, dy);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.travelled > DRAG_START_PIXELS) game.lookBy(dx, dy);
+  });
+  const endDrag = (event) => {
+    if (drag && drag.travelled <= DRAG_START_PIXELS && !game.isPaused) game.walkTo(event.clientX, event.clientY);
+    drag = null;
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', () => { drag = null; });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     game.changeZoom(Math.sign(event.deltaY));
@@ -1426,6 +1636,31 @@ function start() {
   addEventListener('pointerdown', unlockSound);
   addEventListener('keydown', unlockSound);
   onClick('menu-start', () => game.sfx.titleTune());
+  setUpTouchControls(game, hud);
+
+  // Point of view: remembered between visits, switched with the button or the V key
+  const viewToggle = document.getElementById('view-toggle');
+  const showView = (mode) => {
+    game.setViewMode(mode);
+    viewToggle.textContent = VIEWS[mode].label;
+    try {
+      localStorage.setItem(SAVED_VIEW_KEY, mode);
+    } catch {
+      // Without storage the choice simply is not remembered
+    }
+  };
+  // Not in the middle of a minigame or conversation: those set the camera up for themselves
+  const switchView = () => {
+    if (!game.isPaused || game.isInMenu) showView(game.viewMode === 'follow' ? 'top' : 'follow');
+  };
+  viewToggle.addEventListener('click', switchView);
+  addEventListener('keydown', (event) => { if (event.code === 'KeyV') switchView(); });
+  try {
+    if (localStorage.getItem(SAVED_VIEW_KEY) === 'top') showView('top');
+  } catch {
+    // Start behind the player
+  }
+
   const muteToggle = document.getElementById('mute-toggle');
   muteToggle.addEventListener('click', () => {
     const isMuted = muteToggle.getAttribute('aria-pressed') !== 'true';

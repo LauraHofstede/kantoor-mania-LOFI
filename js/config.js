@@ -63,4 +63,4 @@ export const FORBIDDEN = {
   message: 'HO STOP! VERBODEN TERREIN VAN GUUS',
 };
 
-export const PLAYER = { knockback: 0.6, radius: 0.2, speed: 3.2, start: { x: 2.2, z: 10.6 } };
+export const PLAYER = { knockback: 0.6, radius: 0.2, speed: 3.2, start: { x: 2.55, z: 15.6 } };

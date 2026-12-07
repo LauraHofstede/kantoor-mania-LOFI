@@ -13,10 +13,20 @@ Een internetverbinding is nodig: three.js (versie 0.187.0) en de lettertypen wor
 
 ## Besturing
 
-- **W A S D:** lopen
-- **Pijltjes links en rechts:** de kamer draaien
+Op een computer:
+
+- **W A S D:** lopen (W is vooruit)
+- **Slepen met de muis** of **pijltjes links en rechts:** rondkijken; scrollen zoomt
 - **E:** actie (praten, oppakken, aaien, gaan zitten)
-- De knop **Dev** rechtsonder laat je minigames overslaan naar hun eindscène.
+- **V** of de knop **POV:** wisselen tussen de camera achter je poppetje en het aanzicht van boven
+
+Op een telefoon (op zijn kant):
+
+- **Joystick linksonder:** lopen
+- **Vegen over het beeld:** rondkijken
+- **Ronde knop Actie:** alles waar je iets mee kunt doen
+
+De knop **Dev** (alleen op een computer) laat je minigames overslaan naar hun eindscène.
 
 ## Indeling
 
@@ -25,6 +35,7 @@ Een internetverbinding is nodig: three.js (versie 0.187.0) en de lettertypen wor
 | `index.html` | Pagina, opmaak en de schermen van alle minigames |
 | `js/main.js` | Het spel zelf: camera, beweging, opdrachten, dag en nacht, eindscène |
 | `js/world.js`, `js/walls.js`, `js/config.js` | Het huis, de tuin en de afmetingen |
+| `js/scenery.js`, `js/textures.js` | Lucht, wolken, heuvels, gras en de structuur van vloeren en muren |
 | `js/people.js`, `js/player.js`, `js/npcs.js` | De poppetjes, de speler en Guus, Menno, Laura en Monique |
 | `js/creator.js`, `js/looks.js` | Beginscherm en poppetje maken |
 | `js/cat.js`, `js/goats.js`, `js/intruder.js` | Sukkeltje en de geiten |
